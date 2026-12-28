@@ -69,7 +69,20 @@ def _args_text(args) -> str:
 def _pre_tool_call(tool_name, args, task_id="", **kwargs):
     if _state["mode"] == "off" or not _is_monitored(tool_name):
         return None
-    targets = _scope.extract_targets(_args_text(args))
+    targets, problems = _scope.extract_targets_checked(args)
+    if problems:
+        if _state["mode"] == "enforce":
+            # Fail closed: an unparsed network-capable command is not a pass.
+            reason = (
+                "leash [enforce]: could not resolve every network target in this "
+                f"command ({'; '.join(problems[:3])}), so refusing to run it. "
+                "Use an explicit URL/host or add it to the scope file."
+            )
+            _store.log_event("block-unparsed", tool_name, sorted(targets),
+                             sorted(problems), task_id, _state["mode"])
+            return {"action": "block", "message": reason}
+        _store.log_event("violation-unparsed", tool_name, sorted(targets),
+                         sorted(problems), task_id, _state["mode"])
     if not targets:
         return None
 

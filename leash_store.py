@@ -17,9 +17,21 @@ except ImportError:  # standalone test / older runtime
 MAX_EXCERPT = 600
 
 
+def _harden(path: str, directory: bool = False) -> None:
+    """POSIX: data dir 0700, files 0600.  Windows has no mode bits; the
+    ACL inherits the user profile, so this is a no-op there."""
+    if os.name == "nt":
+        return
+    try:
+        os.chmod(path, 0o700 if directory else 0o600)
+    except OSError:
+        pass
+
+
 def data_dir() -> str:
     d = os.path.join(get_hermes_home(), "plugin-data", "leash")
     os.makedirs(d, exist_ok=True)
+    _harden(d, directory=True)
     return d
 
 
@@ -28,8 +40,10 @@ def _now() -> str:
 
 
 def _append(name: str, record: dict) -> None:
-    with open(os.path.join(data_dir(), name), "a", encoding="utf-8") as fh:
+    path = os.path.join(data_dir(), name)
+    with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    _harden(path)
 
 
 def log_call(tool, args, status, duration_ms, session) -> None:
@@ -154,4 +168,5 @@ def write_report(scope_summary: str, scope_error: str) -> str:
     out = os.path.join(data_dir(), "report.md")
     with open(out, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))
+    _harden(out)
     return out

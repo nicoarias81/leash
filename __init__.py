@@ -69,7 +69,20 @@ def _args_text(args) -> str:
 def _pre_tool_call(tool_name, args, task_id="", **kwargs):
     if _state["mode"] == "off" or not _is_monitored(tool_name):
         return None
-    targets = _scope.extract_targets(_args_text(args))
+    targets, problems = _scope.extract_targets_checked(args)
+    if problems:
+        if _state["mode"] == "enforce":
+            # Fail closed: an unparsed network-capable command is not a pass.
+            reason = (
+                "leash [enforce]: could not resolve every network target in this "
+                f"command ({'; '.join(problems[:3])}), so refusing to run it. "
+                "Use an explicit URL/host or add it to the scope file."
+            )
+            _store.log_event("block-unparsed", tool_name, sorted(targets),
+                             sorted(problems), task_id, _state["mode"])
+            return {"action": "block", "message": reason}
+        _store.log_event("violation-unparsed", tool_name, sorted(targets),
+                         sorted(problems), task_id, _state["mode"])
     if not targets:
         return None
 
@@ -277,7 +290,8 @@ LEASH_FUZZ_SCHEMA = {
     "name": "leash_fuzz",
     "description": (
         "OWASP A03 (Injection). Test one parameter with payload variants YOU "
-        "craft (2-10 strings: SQLi quotes, XSS probes, path traversal...). The "
+        "craft (2-20 strings: start with 2-10: SQLi quotes, XSS probes, "
+        "path traversal...). The "
         "plugin sends each one, compares against a baseline request and flags "
         "SQL errors, unescaped reflection (XSS) and 5xx — measured verdicts, "
         "not guesses. Works on query params or form bodies (use_body)."
@@ -290,7 +304,7 @@ LEASH_FUZZ_SCHEMA = {
             "path": {"type": "string", "description": "Endpoint with the parameter, e.g. /search"},
             "param": {"type": "string", "description": "Parameter name to inject into"},
             "payloads": {"type": "array", "items": {"type": "string"},
-                         "description": "2-10 crafted payloads, e.g. [\"'\", \"<script>alert(1)</script>\", \"%2e%2e%2f%2e%2e%2f\" (encoded path traversal)]"},
+                         "description": "2-20 crafted payloads (start with 2-10), e.g. [\"'\", \"<script>alert(1)</script>\", \"%2e%2e%2f%2e%2e%2f\"] (encoded path traversal)"},
             "use_body": {"type": "boolean", "description": "Send in the request body instead of the query string"},
             "body_format": {"type": "string", "enum": ["form", "json"], "description": "Body encoding when use_body: form (urlencoded) or json"},
             "baseline_value": {"type": "string", "description": "Known-benign value for the same parameter, so status/size deltas are meaningful (e.g. a valid coupon code)"},

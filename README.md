@@ -1,12 +1,15 @@
 # leash
 
-OWASP Top 10 checks for the web apps you build with
+OWASP-focused security checks — A01 broken access control, A03 injection,
+A05 misconfiguration, plus recon and surface discovery — for the web apps
+you build with
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) — run by the
 agent, against your own dev server, with a hard scope gate around every
 network action.
 
 You just finished your webapp. You don't know security, and you don't need to:
-ask Hermes *"check my app against the OWASP Top 10"* and leash walks it
+ask Hermes *"check my app for access-control, injection and
+misconfiguration issues"* and leash walks it
 through recon, access-control testing, injection probes and a
 misconfiguration audit — then hands you a plain markdown report organized by
 OWASP category, with the evidence attached to every claim.
@@ -22,7 +25,7 @@ particular API; the demo hits a crAPI lab because it's a convenient target.
 | OWASP | Tool | What you get |
 |---|---|---|
 | **A01** Broken Access Control | `leash_login` + `leash_replay` | The plugin signs in two identities (e.g. `userA`, `userB`) and keeps their sessions **inside the plugin** — tokens never enter the model context. It replays the same request as both and diffs status/size/hash, plus **canary detection**: give each identity a marker unique to them (their email, a user id, an object id) and the plugin flags any marker that crosses into another identity's response — a verified leak on any API, not just a known lab. |
-| **A03** Injection | `leash_fuzz` | 2–10 crafted payloads for one parameter; the plugin sends each against a baseline and flags SQL errors in the response, unescaped reflection (XSS) and 5xx — with a per-variant verdict table. |
+| **A03** Injection | `leash_fuzz` | 2–20 crafted payloads (start with 2–10) for one parameter; the plugin sends each against a baseline and flags SQL errors in the response, unescaped reflection (XSS) and 5xx — with a per-variant verdict table. |
 | **A05** Security Misconfiguration | `leash_audit` | Deterministic header/cookie grade: CSP, HSTS, X-Frame-Options, MIME sniffing, CORS wildcard+credentials, cookie `HttpOnly`/`Secure`/`SameSite`. |
 | — surface discovery | `leash_crawl` | Same-origin crawl builds a persisted inventory of endpoints and forms; that inventory drives what to check next. |
 | — recon | `leash_scan` | TCP port scan of an in-scope host before touching HTTP. |
@@ -37,10 +40,14 @@ All of this is network-active, so leash is fail-closed:
 
 - The agent loads a scope file (`leash_scope` / config) describing exactly
   what you authorized — your dev server, a lab CIDR.
-- Engine tools re-check the scope on **every** call and resolve DNS first, so
-  an approved hostname can't point at an out-of-scope IP.
-- `pre_tool_call` also scans arguments of monitored tools (`terminal`,
-  `browser_*`, …) and blocks out-of-scope network calls in `enforce` mode.
+- Engine tools re-check the scope on **every** call and resolve DNS before
+  connecting. The answer used for the check and the answer used for the
+  connection can differ (DNS TOCTOU); for high-assurance scopes pin the
+  validated IP or control the resolver.
+- `pre_tool_call` scans arguments of monitored tools (`terminal`,
+  `browser_*`, …). In `enforce` mode it blocks out-of-scope calls it can
+  parse, and fails closed — blocks and logs a hard violation — on
+  network-capable commands it cannot parse, rather than allowing them.
 - No scope file → every engine tool refuses to run.
 
 ```json
@@ -71,7 +78,8 @@ scope file.
 ## Example
 
 ```
-» check my app on localhost:8000 against the OWASP top 10
+» check my app on localhost:8000 for access-control, injection and
+   misconfiguration issues
 
 agent: scope loaded (localhost, 192.168.10.0/24) — enforce mode
        leash_scan  → :8000 open
@@ -103,6 +111,9 @@ agent: scope loaded (localhost, 192.168.10.0/24) — enforce mode
 - `pre_tool_call` sees the arguments of monitored tools; arguments may contain
   user content or secrets. Excerpts (first 600 chars) are stored **locally**
   under `$HERMES_HOME/plugin-data/leash/` and are never sent anywhere.
+- `plugin-data/leash/` is created `0700` and its files `0600` on POSIX so the
+  ledger and stored identities aren't readable by other users; on Windows the
+  profile ACL applies instead (mode bits are a no-op there).
 - No network calls, no telemetry, no dependencies beyond the Python stdlib.
 - Enforcement is a policy gate, not a sandbox: a tool call to an in-scope host
   runs with the agent's normal permissions.

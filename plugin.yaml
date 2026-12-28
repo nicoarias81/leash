@@ -23,7 +23,7 @@ config_schema:
   mode:
     type: str
     default: "audit"
-    description: "off | audit | enforce — enforce blocks out-of-scope network-capable tool calls"
+    description: "off | audit | enforce — enforce blocks out-of-scope network-capable tool calls it can parse, and fails closed on unparsed ones"
   scope_file:
     type: str
     default: ""

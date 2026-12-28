@@ -134,7 +134,7 @@ def fuzz(host, port=80, tls=False, method="GET", path="/search", param="q",
     from urllib.parse import quote
     payloads = [str(p)[:500] for p in (payloads or [])][:_MAX_VARIANTS]
     if not payloads:
-        return {"error": "no payloads given — craft 2-10 candidate payloads and pass them in 'payloads'"}
+        return {"error": "no payloads given — craft 2-20 candidate payloads (start with 2-10) and pass them in 'payloads'"}
     base_headers = {str(k): str(v) for k, v in (headers or {}).items()}
 
     def send(value):
